@@ -2,50 +2,68 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { enquirySchema } from "./enquiry-schema";
+import { createEnquiryReference, enquirySchema } from "./enquiry-schema";
 
 type CloudflareRequest = Request & {
   runtime?: {
     cloudflare?: {
       env?: {
+        SUPABASE_URL?: string;
+        SUPABASE_PUBLISHABLE_KEY?: string;
         SUPABASE_SERVICE_ROLE_KEY?: string;
       };
     };
   };
 };
 
-/** Public enquiry form: validates, stores the enquiry, and returns its reference. */
+/** Validates the public enquiry, attempts storage, and returns a reference either way. */
 export const submitEnquiry = createServerFn({ method: "POST" })
   .inputValidator((d) =>
     z.object({ enquiry: enquirySchema, website: z.string().max(200).optional() }).parse(d),
   )
   .handler(async ({ data }) => {
     // Honeypot: real visitors never fill the hidden field.
-    if (data.website) return { reference: "" };
+    if (data.website) return { reference: "", saved: false };
 
     const request = getRequest() as CloudflareRequest;
-    const serviceRoleKey =
-      request.runtime?.cloudflare?.env?.SUPABASE_SERVICE_ROLE_KEY ??
-      process.env["SUPABASE_SERVICE_ROLE_KEY"];
+    const runtimeEnv = request.runtime?.cloudflare?.env ?? {};
+    let reference = createEnquiryReference();
+    let saved = false;
 
-    if (!serviceRoleKey) {
-      console.error("[submitEnquiry] Missing Cloudflare runtime secret SUPABASE_SERVICE_ROLE_KEY");
-      throw new Error("Your enquiry could not be saved. Please try again later.");
+    try {
+      const { createServerSupabaseClient, resolvePublicSupabaseConfig } =
+        await import("@/lib/public-client.server");
+      const { url, key: publishableKey } = resolvePublicSupabaseConfig(runtimeEnv);
+      const apiKey =
+        runtimeEnv.SUPABASE_SERVICE_ROLE_KEY ||
+        process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
+        publishableKey;
+
+      if (!url || !apiKey) {
+        console.error("[submitEnquiry] Supabase URL or API key is not configured");
+      } else {
+        const supabase = createServerSupabaseClient(url, apiKey);
+        const { data: row, error } = await supabase
+          .from("enquiries")
+          .insert({ ...data.enquiry, status: "new" })
+          .select("reference")
+          .single();
+
+        if (error || !row) {
+          console.error("[submitEnquiry] Database insert failed", error?.message);
+        } else {
+          reference = row.reference;
+          saved = true;
+        }
+      }
+    } catch (error) {
+      console.error(
+        "[submitEnquiry] Database insert failed",
+        error instanceof Error ? error.message : "Unknown error",
+      );
     }
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: row, error } = await supabaseAdmin
-      .from("enquiries")
-      .insert({ ...data.enquiry, status: "new" })
-      .select("reference")
-      .single();
-
-    if (error || !row) {
-      console.error("[submitEnquiry]", error?.message);
-      throw new Error("Your enquiry could not be saved. Please try again.");
-    }
-
-    return { reference: row.reference };
+    return { reference, saved };
   });
 
 /** Short-lived download link for a document the signed-in caller is allowed to see. */

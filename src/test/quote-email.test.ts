@@ -93,67 +93,79 @@ describe("POST /api/send-quote-email", () => {
     ZOHO_APP_PASSWORD: "test-password",
     QUOTE_EMAIL_RATE_LIMITER: { limit: async () => ({ success: true }) },
   };
+  const quote = {
+    ...emptyEnquiry("rfq"),
+    full_name: "Buyer Name",
+    company_name: "Lachitha Imports",
+    email: "buyer@example.com",
+    country: "India",
+    whatsapp: "+91 9876543210",
+    product_category: "Nuts",
+    product_name: "Almonds",
+    quantity: "10",
+    unit: "MT",
+    destination_country: "Singapore",
+    requirements: "Please include certifications. ".repeat(80),
+  };
   const request = (origin = "https://example.com") =>
     new Request("https://example.com/api/send-quote-email", {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: origin },
-      body: JSON.stringify({ reference: "LG-12345" }),
+      body: JSON.stringify({ reference: "LG-12345", enquiry: quote }),
     });
 
-  it("sends only a saved quote after validating the same-origin request", async () => {
-    const loadQuote = async () => ({
-      ...emptyEnquiry("rfq"),
-      full_name: "Buyer Name",
-      company_name: "Lachitha Imports",
-      email: "buyer@example.com",
-      country: "India",
-      whatsapp: "+91 9876543210",
-      product_category: "Nuts",
-      product_name: "Almonds",
-      quantity: "10",
-      unit: "MT",
-      destination_country: "Singapore",
-      requirements: "Please include certifications.",
-      reference: "LG-12345",
-    });
-    const sendEmails = async () => {};
+  it("emails validated request details without requiring a database record", async () => {
+    let sentQuote: QuoteEmailDetails | undefined;
 
-    const response = await handleSendQuoteEmail(request(), env, { loadQuote, sendEmails });
+    const response = await handleSendQuoteEmail(request(), env, {
+      sendEmails: async (details) => {
+        sentQuote = details;
+      },
+    });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ sent: true });
+    expect(sentQuote).toMatchObject({
+      reference: "LG-12345",
+      full_name: "Buyer Name",
+      product_name: "Almonds",
+      quantity: "10",
+      destination_country: "Singapore",
+    });
   });
 
-  it("rejects cross-origin requests without loading or sending a quote", async () => {
-    let loaded = false;
+  it("rejects cross-origin requests without sending a quote", async () => {
+    let sent = false;
     const response = await handleSendQuoteEmail(request("https://attacker.example"), env, {
-      loadQuote: async () => {
-        loaded = true;
-        return null;
+      sendEmails: async () => {
+        sent = true;
       },
     });
 
     expect(response.status).toBe(403);
-    expect(loaded).toBe(false);
+    expect(sent).toBe(false);
+  });
+
+  it("rejects references containing header control characters", async () => {
+    let sent = false;
+    const unsafeRequest = new Request("https://example.com/api/send-quote-email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://example.com" },
+      body: JSON.stringify({ reference: "LG-12345\nBcc: attacker@example.com", enquiry: quote }),
+    });
+
+    const response = await handleSendQuoteEmail(unsafeRequest, env, {
+      sendEmails: async () => {
+        sent = true;
+      },
+    });
+
+    expect(response.status).toBe(400);
+    expect(sent).toBe(false);
   });
 
   it("returns an explicit failure when SMTP delivery fails", async () => {
     const response = await handleSendQuoteEmail(request(), env, {
-      loadQuote: async () => ({
-        ...emptyEnquiry("rfq"),
-        full_name: "Buyer Name",
-        company_name: "Lachitha Imports",
-        email: "buyer@example.com",
-        country: "India",
-        whatsapp: "+91 9876543210",
-        product_category: "Nuts",
-        product_name: "Almonds",
-        quantity: "10",
-        unit: "MT",
-        destination_country: "Singapore",
-        requirements: "",
-        reference: "LG-12345",
-      }),
       sendEmails: async () => {
         throw new Error("SMTP unavailable");
       },

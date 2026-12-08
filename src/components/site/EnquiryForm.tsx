@@ -10,7 +10,12 @@ import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { DIVISIONS, UNITS, type Product } from "@/lib/catalog";
 import { submitEnquiry } from "@/lib/enquiries.functions";
-import { emptyEnquiry, enquirySchema, type EnquiryInput } from "@/lib/enquiry-schema";
+import {
+  createEnquiryReference,
+  emptyEnquiry,
+  enquirySchema,
+  type EnquiryInput,
+} from "@/lib/enquiry-schema";
 import { btnGold, btnOutline } from "./ui";
 
 export const selectClass =
@@ -35,7 +40,9 @@ function Field({
     <div className={wide ? "sm:col-span-2" : undefined}>
       <Label htmlFor={id} className="mb-2 block text-sm font-semibold text-deep">
         {label}
-        {optional ? <span className="ml-1 font-normal text-muted-foreground">(optional)</span> : null}
+        {optional ? (
+          <span className="ml-1 font-normal text-muted-foreground">(optional)</span>
+        ) : null}
       </Label>
       {children}
       {error ? (
@@ -71,6 +78,7 @@ export function EnquiryForm({
   const [honeypot, setHoneypot] = useState("");
   const [reference, setReference] = useState<string | null>(null);
   const [emailSent, setEmailSent] = useState<boolean | null>(null);
+  const [saved, setSaved] = useState<boolean | null>(null);
   const userId = user?.id;
 
   const profile = useQuery({
@@ -97,43 +105,66 @@ export function EnquiryForm({
 
   const mutation = useMutation({
     mutationFn: async (input: EnquiryInput) => {
-      let savedReference: string;
+      if (honeypot) return { reference: "", saved: false, emailSent: null };
+
+      let savedReference = createEnquiryReference();
+      let wasSaved = false;
       if (userId) {
-        const { data, error } = await supabase
-          .from("enquiries")
-          .insert({ ...input, user_id: userId })
-          .select("reference")
-          .single();
-        if (error) throw new Error("Your enquiry could not be saved. Please try again.");
-        savedReference = data.reference;
+        try {
+          const { data, error } = await supabase
+            .from("enquiries")
+            .insert({ ...input, user_id: userId })
+            .select("reference")
+            .single();
+          if (error || !data) {
+            console.error("[EnquiryForm] Database insert failed", error?.message);
+          } else {
+            savedReference = data.reference;
+            wasSaved = true;
+          }
+        } catch (error) {
+          console.error(
+            "[EnquiryForm] Database insert failed",
+            error instanceof Error ? error.message : "Unknown error",
+          );
+        }
       } else {
-        const result = await submit({ data: { enquiry: input, website: honeypot } });
-        savedReference = result.reference;
+        try {
+          const result = await submit({ data: { enquiry: input, website: honeypot } });
+          savedReference = result.reference || savedReference;
+          wasSaved = result.saved;
+        } catch (error) {
+          console.error(
+            "[EnquiryForm] Database insert failed",
+            error instanceof Error ? error.message : "Unknown error",
+          );
+        }
       }
 
-      if ((input.type !== "rfq" && input.type !== "sample") || !savedReference) {
-        return { reference: savedReference, emailSent: null };
+      if (input.type !== "rfq" && input.type !== "sample") {
+        return { reference: savedReference, saved: wasSaved, emailSent: null };
       }
 
       try {
         const response = await fetch("/api/send-quote-email", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reference: savedReference }),
+          body: JSON.stringify({ reference: savedReference, enquiry: input }),
         });
         if (!response.ok) {
           console.error("[quote-email] Delivery request failed", { status: response.status });
-          return { reference: savedReference, emailSent: false };
+          return { reference: savedReference, saved: wasSaved, emailSent: false };
         }
-        return { reference: savedReference, emailSent: true };
+        return { reference: savedReference, saved: wasSaved, emailSent: true };
       } catch (error) {
         console.error("[quote-email] Delivery request failed", error);
-        return { reference: savedReference, emailSent: false };
+        return { reference: savedReference, saved: wasSaved, emailSent: false };
       }
     },
     onSuccess: (result) => {
       setReference(result.reference);
       setEmailSent(result.emailSent);
+      setSaved(result.saved);
       void queryClient.invalidateQueries({ queryKey: ["enquiries"] });
     },
   });
@@ -161,24 +192,38 @@ export function EnquiryForm({
 
   if (reference !== null) {
     return (
-      <div className="rounded-sm border border-gold/50 bg-card p-8 text-center sm:p-12" role="status">
+      <div
+        className="rounded-sm border border-gold/50 bg-card p-8 text-center sm:p-12"
+        role="status"
+      >
         <CheckCircle2 className="mx-auto size-12 text-primary" aria-hidden="true" />
         <h2 className="mt-5 text-3xl text-deep">Enquiry received</h2>
         {reference ? (
           <>
             <p className="mt-4 text-sm text-muted-foreground">Your enquiry reference</p>
-            <p className="mt-1 font-display text-4xl font-semibold tracking-wide text-primary" data-testid="enquiry-reference">
+            <p
+              className="mt-1 font-display text-4xl font-semibold tracking-wide text-primary"
+              data-testid="enquiry-reference"
+            >
               {reference}
             </p>
           </>
         ) : null}
         <p
           className="mx-auto mt-5 max-w-md text-sm leading-relaxed text-muted-foreground"
-          role={emailSent === false ? "alert" : undefined}
+          role={emailSent === false || saved === false ? "alert" : undefined}
         >
-          {emailSent === false
-            ? "Your request is saved, but the sales notification and email confirmation could not be sent. Please contact sales and include your reference."
-            : "Your enquiry has been saved and passed to our sales team. Please keep this reference for any follow-up."}
+          {!reference
+            ? "Thank you. We have received your enquiry."
+            : emailSent === false && saved === false
+              ? "We assigned your reference, but could not save your request or send the sales notification and email confirmation. Please contact sales and include your reference."
+              : emailSent === false
+                ? "Your enquiry was saved, but the sales notification and email confirmation could not be sent. Please contact sales and include your reference."
+                : emailSent === true && saved === false
+                  ? "Your request was emailed to sales and a confirmation was sent to you, but we could not save it to the buyer portal. Please keep this reference for follow-up."
+                  : saved === false
+                    ? "We assigned your reference, but could not save your enquiry to the buyer portal. Please keep this reference for follow-up."
+                    : "Your enquiry has been saved and passed to our sales team. Please keep this reference for any follow-up."}
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-3">
           {user ? (
@@ -196,7 +241,16 @@ export function EnquiryForm({
             onClick={() => {
               setReference(null);
               setEmailSent(null);
-              setForm((f) => ({ ...f, product_name: "", quantity: "", grade: "", packaging: "", target_price: "", requirements: "" }));
+              setSaved(null);
+              setForm((f) => ({
+                ...f,
+                product_name: "",
+                quantity: "",
+                grade: "",
+                packaging: "",
+                target_price: "",
+                requirements: "",
+              }));
             }}
           >
             Submit another enquiry
@@ -212,27 +266,63 @@ export function EnquiryForm({
   const err = (k: keyof EnquiryInput) => errors[k];
 
   return (
-    <form onSubmit={onSubmit} noValidate className="rounded-sm border border-border bg-card p-6 sm:p-10">
+    <form
+      onSubmit={onSubmit}
+      noValidate
+      className="rounded-sm border border-border bg-card p-6 sm:p-10"
+    >
       <div className="grid gap-5 sm:grid-cols-2">
         <Field id="full_name" label="Full name" error={err("full_name")}>
-          <Input id="full_name" value={form.full_name} onChange={set("full_name")} autoComplete="name" />
+          <Input
+            id="full_name"
+            value={form.full_name}
+            onChange={set("full_name")}
+            autoComplete="name"
+          />
         </Field>
         <Field id="company_name" label="Company name" error={err("company_name")}>
-          <Input id="company_name" value={form.company_name} onChange={set("company_name")} autoComplete="organization" />
+          <Input
+            id="company_name"
+            value={form.company_name}
+            onChange={set("company_name")}
+            autoComplete="organization"
+          />
         </Field>
         <Field id="email" label="Business email" error={err("email")}>
-          <Input id="email" type="email" value={form.email} onChange={set("email")} autoComplete="email" />
+          <Input
+            id="email"
+            type="email"
+            value={form.email}
+            onChange={set("email")}
+            autoComplete="email"
+          />
         </Field>
         <Field id="country" label="Country" error={err("country")}>
-          <Input id="country" value={form.country} onChange={set("country")} autoComplete="country-name" />
+          <Input
+            id="country"
+            value={form.country}
+            onChange={set("country")}
+            autoComplete="country-name"
+          />
         </Field>
         <Field id="whatsapp" label="WhatsApp number" error={err("whatsapp")} optional={!isProduct}>
-          <Input id="whatsapp" type="tel" value={form.whatsapp} onChange={set("whatsapp")} placeholder="Include country code" />
+          <Input
+            id="whatsapp"
+            type="tel"
+            value={form.whatsapp}
+            onChange={set("whatsapp")}
+            placeholder="Include country code"
+          />
         </Field>
         {isProduct ? (
           <>
             <Field id="product_category" label="Product category" error={err("product_category")}>
-              <select id="product_category" className={selectClass} value={form.product_category} onChange={set("product_category")}>
+              <select
+                id="product_category"
+                className={selectClass}
+                value={form.product_category}
+                onChange={set("product_category")}
+              >
                 <option value="">Select a category</option>
                 {DIVISIONS.map((d) => (
                   <option key={d.slug} value={d.name}>
@@ -242,17 +332,37 @@ export function EnquiryForm({
               </select>
             </Field>
             <Field id="product_name" label="Product name" error={err("product_name")}>
-              <Input id="product_name" list="product-options" value={form.product_name} onChange={set("product_name")} />
+              <Input
+                id="product_name"
+                list="product-options"
+                value={form.product_name}
+                onChange={set("product_name")}
+              />
               <datalist id="product-options">
                 {productOptions.map((p) => (
                   <option key={p.id} value={p.name} />
                 ))}
               </datalist>
             </Field>
-            <Field id="quantity" label="Required quantity" error={err("quantity")} optional={type === "sample"}>
-              <Input id="quantity" inputMode="decimal" value={form.quantity} onChange={set("quantity")} />
+            <Field
+              id="quantity"
+              label="Required quantity"
+              error={err("quantity")}
+              optional={type === "sample"}
+            >
+              <Input
+                id="quantity"
+                inputMode="decimal"
+                value={form.quantity}
+                onChange={set("quantity")}
+              />
             </Field>
-            <Field id="unit" label="Unit of measurement" error={err("unit")} optional={type === "sample"}>
+            <Field
+              id="unit"
+              label="Unit of measurement"
+              error={err("unit")}
+              optional={type === "sample"}
+            >
               <select id="unit" className={selectClass} value={form.unit} onChange={set("unit")}>
                 <option value="">Select a unit</option>
                 {UNITS.map((u) => (
@@ -268,12 +378,25 @@ export function EnquiryForm({
             <Field id="packaging" label="Packaging preference" error={err("packaging")} optional>
               <Input id="packaging" value={form.packaging} onChange={set("packaging")} />
             </Field>
-            <Field id="destination_country" label="Destination country" error={err("destination_country")}>
-              <Input id="destination_country" value={form.destination_country} onChange={set("destination_country")} />
+            <Field
+              id="destination_country"
+              label="Destination country"
+              error={err("destination_country")}
+            >
+              <Input
+                id="destination_country"
+                value={form.destination_country}
+                onChange={set("destination_country")}
+              />
             </Field>
             {type === "rfq" ? (
               <Field id="target_price" label="Target price" error={err("target_price")} optional>
-                <Input id="target_price" value={form.target_price} onChange={set("target_price")} placeholder="e.g. USD per MT" />
+                <Input
+                  id="target_price"
+                  value={form.target_price}
+                  onChange={set("target_price")}
+                  placeholder="e.g. USD per MT"
+                />
               </Field>
             ) : null}
           </>
@@ -285,7 +408,12 @@ export function EnquiryForm({
           optional={isProduct}
           wide
         >
-          <Textarea id="requirements" rows={5} value={form.requirements} onChange={set("requirements")} />
+          <Textarea
+            id="requirements"
+            rows={5}
+            value={form.requirements}
+            onChange={set("requirements")}
+          />
         </Field>
       </div>
       <input
@@ -303,7 +431,11 @@ export function EnquiryForm({
           {mutation.error.message}
         </p>
       ) : null}
-      <button type="submit" disabled={mutation.isPending} className={`${btnGold} mt-8 w-full sm:w-auto`}>
+      <button
+        type="submit"
+        disabled={mutation.isPending}
+        className={`${btnGold} mt-8 w-full sm:w-auto`}
+      >
         {mutation.isPending ? "Submitting…" : SUBMIT_LABEL[type]}
       </button>
     </form>

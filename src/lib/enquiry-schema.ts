@@ -43,6 +43,10 @@ export const enquirySchema = z
 
 export type EnquiryInput = z.infer<typeof enquirySchema>;
 
+export function createEnquiryReference(): string {
+  return `LGC-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+}
+
 export const emptyEnquiry = (type: EnquiryInput["type"]): EnquiryInput => ({
   type,
   full_name: "",

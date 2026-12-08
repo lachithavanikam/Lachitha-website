@@ -1,7 +1,5 @@
-import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
 import { z } from "zod";
-import type { Database } from "@/integrations/supabase/types";
 import { enquirySchema } from "./enquiry-schema";
 import {
   createQuoteConfirmationHtml,
@@ -18,13 +16,10 @@ export interface QuoteEmailEnvironment {
   ZOHO_SMTP_HOST?: string;
   ZOHO_EMAIL?: string;
   ZOHO_APP_PASSWORD?: string;
-  SUPABASE_URL?: string;
-  SUPABASE_SERVICE_ROLE_KEY?: string;
   QUOTE_EMAIL_RATE_LIMITER?: RateLimitBinding;
 }
 
 export interface QuoteEmailDependencies {
-  loadQuote?: (reference: string, env: QuoteEmailEnvironment) => Promise<QuoteEmailDetails | null>;
   sendEmails?: (quote: QuoteEmailDetails, env: QuoteEmailEnvironment) => Promise<void>;
 }
 
@@ -45,7 +40,8 @@ export interface ZohoTransportOptions {
 }
 
 const requestSchema = z.object({
-  reference: z.string().trim().min(1).max(40),
+  reference: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
+  enquiry: enquirySchema,
 });
 const sender = "sales@lachithavanikam.com";
 
@@ -57,35 +53,6 @@ function jsonResponse(status: number, body: { error?: string; sent?: boolean }):
       "Content-Type": "application/json; charset=utf-8",
     },
   });
-}
-
-async function loadSavedQuote(
-  reference: string,
-  env: QuoteEmailEnvironment,
-): Promise<QuoteEmailDetails | null> {
-  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
-    throw new Error("Missing Supabase Worker bindings");
-  }
-
-  const supabase = createClient<Database>(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data, error } = await supabase
-    .from("enquiries")
-    .select(
-      "reference, type, full_name, company_name, email, country, whatsapp, product_category, product_name, quantity, unit, grade, packaging, destination_country, target_price, requirements",
-    )
-    .eq("reference", reference)
-    .maybeSingle();
-
-  if (error) throw new Error("Saved quote could not be loaded");
-  if (!data) return null;
-
-  const parsed = enquirySchema.safeParse(data);
-  if (!parsed.success) throw new Error("Saved quote has invalid details");
-  if (parsed.data.type !== "rfq" && parsed.data.type !== "sample") return null;
-
-  return { ...parsed.data, reference: data.reference };
 }
 
 export function createZohoTransportOptions(env: QuoteEmailEnvironment): ZohoTransportOptions {
@@ -179,7 +146,8 @@ export async function handleSendQuoteEmail(
   }
 
   const contentLength = Number(request.headers.get("content-length") || 0);
-  if (contentLength > 1024) return jsonResponse(413, { error: "Request is too large." });
+  const maxRequestBytes = 24 * 1024;
+  if (contentLength > maxRequestBytes) return jsonResponse(413, { error: "Request is too large." });
 
   let requestBody: string;
   try {
@@ -187,7 +155,7 @@ export async function handleSendQuoteEmail(
   } catch {
     return jsonResponse(400, { error: "Invalid request body." });
   }
-  if (new TextEncoder().encode(requestBody).byteLength > 1024) {
+  if (new TextEncoder().encode(requestBody).byteLength > maxRequestBytes) {
     return jsonResponse(413, { error: "Request is too large." });
   }
 
@@ -199,24 +167,20 @@ export async function handleSendQuoteEmail(
   }
   const parsedRequest = requestSchema.safeParse(payload);
   if (!parsedRequest.success)
-    return jsonResponse(400, { error: "A valid reference ID is required." });
+    return jsonResponse(400, { error: "Valid quote details and a reference ID are required." });
+  if (parsedRequest.data.enquiry.type !== "rfq" && parsedRequest.data.enquiry.type !== "sample") {
+    return jsonResponse(400, { error: "Only quote and sample requests can be emailed." });
+  }
 
   if (!env.ZOHO_EMAIL || !env.ZOHO_APP_PASSWORD) {
     console.error("[quote-email] Missing Worker secrets ZOHO_EMAIL or ZOHO_APP_PASSWORD");
     return jsonResponse(503, { error: "Email service is not configured." });
   }
 
-  let quote: QuoteEmailDetails | null;
-  try {
-    quote = await (dependencies.loadQuote ?? loadSavedQuote)(parsedRequest.data.reference, env);
-  } catch (error) {
-    console.error(
-      "[quote-email] Could not load saved quote",
-      error instanceof Error ? error.message : "Unknown error",
-    );
-    return jsonResponse(503, { error: "Quote details could not be loaded." });
-  }
-  if (!quote) return jsonResponse(404, { error: "Quote request not found." });
+  const quote: QuoteEmailDetails = {
+    ...parsedRequest.data.enquiry,
+    reference: parsedRequest.data.reference,
+  };
 
   try {
     await (dependencies.sendEmails ?? sendQuoteEmails)(quote, env);

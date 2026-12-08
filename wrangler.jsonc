@@ -4,6 +4,10 @@
   "main": "./.output/server/index.mjs",
   "compatibility_date": "2026-12-08",
   "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "SUPABASE_URL": "https://c--8762be94-b0c0-46f6-a5e3-001d479ccced-prod.lovable.cloud",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_twHQ2wWBeUp3hBFvP7WS6g_-CvW_XVG",
+  },
   "assets": {
     "directory": "./.output/public",
     "binding": "ASSETS",
