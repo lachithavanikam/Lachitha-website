@@ -410,10 +410,9 @@ The Worker entry is the Nitro output at `.output/server/index.mjs`; public asset
 npm run deploy
 ```
 
-`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` are public settings tracked in `wrangler.jsonc` so they remain consistent on deploys. Configure these credentials in the Cloudflare Worker environment:
+`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `ZOHO_EMAIL`, and `ZOHO_SMTP_HOST` are tracked in `wrangler.jsonc` so they remain consistent on deploys. Configure these secrets in the Cloudflare Worker environment:
 
 - `SUPABASE_SERVICE_ROLE_KEY` as an optional Worker secret for server-side enquiry inserts that bypass RLS.
-- `ZOHO_EMAIL` and `ZOHO_APP_PASSWORD` as Worker secrets.
-- `ZOHO_SMTP_HOST` is optional and defaults to `smtp.zoho.in`.
+- `ZOHO_APP_PASSWORD` as a Worker secret.
 
 The quote email endpoint accepts same-origin POSTs with validated RFQ/sample details and is rate-limited per client IP. Enquiry storage is best-effort; a reference is still returned and emails are attempted if Supabase is unavailable. The sender address is `sales@lachithavanikam.com`; Zoho must authorize that address for the configured SMTP account.
