@@ -4,6 +4,9 @@
   "main": "./.output/server/index.mjs",
   "compatibility_date": "2026-12-08",
   "compatibility_flags": ["nodejs_compat"],
+  "secrets": {
+    "required": ["ZOHO_APP_PASSWORD"],
+  },
   "vars": {
     "SUPABASE_URL": "https://qidhqjejhkzpinhhbdqv.supabase.co",
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_F7DXqr9ectVhbCkVNlCbfw_CzE5zpi-",

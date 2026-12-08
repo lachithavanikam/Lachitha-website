@@ -58,6 +58,10 @@ const requestSchema = z.object({
 });
 const sender = "sales@lachithavanikam.com";
 
+function getZohoAppPassword(env: Env): string | undefined {
+  return env.ZOHO_APP_PASSWORD || process.env["ZOHO_APP_PASSWORD"];
+}
+
 function jsonResponse(
   status: number,
   body: { error?: string; details?: string; sent?: boolean },
@@ -114,18 +118,19 @@ function toQuotePayload(reference: string, enquiry: EnquiryInput): QuotePayload 
 }
 
 export function createZohoTransportOptions(env: Env): ZohoTransportOptions {
-  if (!env.ZOHO_APP_PASSWORD) {
+  const zohoPass = getZohoAppPassword(env);
+  if (!zohoPass) {
     throw new Error("ZOHO_APP_PASSWORD is missing in Cloudflare environment secrets.");
   }
 
   return {
-    host: env.ZOHO_SMTP_HOST || "smtp.zoho.in",
+    host: env.ZOHO_SMTP_HOST || process.env["ZOHO_SMTP_HOST"] || "smtp.zoho.in",
     port: 465,
     secure: true,
     startTls: false,
     credentials: {
-      username: env.ZOHO_EMAIL || sender,
-      password: env.ZOHO_APP_PASSWORD,
+      username: env.ZOHO_EMAIL || process.env["ZOHO_EMAIL"] || sender,
+      password: zohoPass,
     },
     authType: "login",
   };
@@ -294,7 +299,8 @@ export async function handleSendQuoteEmail(
     return jsonResponse(400, { error: "Only quote and sample requests can be emailed." });
   }
 
-  if (!env.ZOHO_APP_PASSWORD) {
+  const zohoAppPassword = getZohoAppPassword(env);
+  if (!zohoAppPassword) {
     console.error("[quote-email] Missing Worker secret ZOHO_APP_PASSWORD");
     return jsonResponse(500, { error: "Email service is not configured." });
   }
@@ -305,7 +311,7 @@ export async function handleSendQuoteEmail(
       toQuotePayload(parsedRequest.data.reference, parsedRequest.data.enquiry),
     );
   } catch (error) {
-    const details = safeErrorMessage(error, env.ZOHO_APP_PASSWORD);
+    const details = safeErrorMessage(error, zohoAppPassword);
     console.error("[quote-email] Zoho SMTP delivery failed", details);
     return jsonResponse(502, { error: "Quote emails could not be sent.", details });
   }

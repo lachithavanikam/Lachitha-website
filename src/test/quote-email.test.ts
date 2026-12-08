@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { emptyEnquiry } from "@/lib/enquiry-schema";
 import {
   createQuoteConfirmationHtml,
@@ -101,6 +101,28 @@ describe("quote notification email HTML", () => {
       subject: "Enquiry Received [LG-12345] - Lachitha Vanikam",
     });
     expect(buyerConfirmation.text).toContain("LG-12345");
+  });
+
+  it("falls back to process.env when Worker SMTP bindings are unavailable", () => {
+    vi.stubEnv("ZOHO_EMAIL", "runtime-user@example.com");
+    vi.stubEnv("ZOHO_APP_PASSWORD", "runtime-password");
+    vi.stubEnv("ZOHO_SMTP_HOST", "smtp.runtime.example");
+
+    try {
+      expect(createZohoTransportOptions({})).toEqual({
+        host: "smtp.runtime.example",
+        port: 465,
+        secure: true,
+        startTls: false,
+        credentials: {
+          username: "runtime-user@example.com",
+          password: "runtime-password",
+        },
+        authType: "login",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("escapes buyer-controlled fields in WorkerMailer HTML", () => {
@@ -225,7 +247,13 @@ describe("POST /api/send-quote-email", () => {
   });
 
   it("reports missing Zoho credentials without returning 503", async () => {
-    const response = await handleSendQuoteEmail(request(), { ...env, ZOHO_APP_PASSWORD: "" });
+    vi.stubEnv("ZOHO_APP_PASSWORD", "");
+    let response: Response;
+    try {
+      response = await handleSendQuoteEmail(request(), { ...env, ZOHO_APP_PASSWORD: "" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
 
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: "Email service is not configured." });
