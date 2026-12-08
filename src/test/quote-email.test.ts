@@ -231,14 +231,24 @@ describe("POST /api/send-quote-email", () => {
     expect(await response.json()).toEqual({ error: "Email service is not configured." });
   });
 
-  it("reports a missing rate-limit binding without returning 503", async () => {
-    const response = await handleSendQuoteEmail(request(), {
-      ZOHO_EMAIL: env.ZOHO_EMAIL,
-      ZOHO_APP_PASSWORD: env.ZOHO_APP_PASSWORD,
-    });
+  it("continues sending when the rate-limit binding is missing", async () => {
+    let sent = false;
+    const response = await handleSendQuoteEmail(
+      request(),
+      {
+        ZOHO_EMAIL: env.ZOHO_EMAIL,
+        ZOHO_APP_PASSWORD: env.ZOHO_APP_PASSWORD,
+      },
+      {
+        sendEmails: async () => {
+          sent = true;
+        },
+      },
+    );
 
-    expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: "Email service is not configured." });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ sent: true });
+    expect(sent).toBe(true);
   });
 
   it("reports a rate-limiter failure without returning 503", async () => {

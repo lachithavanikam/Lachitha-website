@@ -246,21 +246,25 @@ export async function handleSendQuoteEmail(
     return jsonResponse(415, { error: "Content-Type must be application/json." });
   }
 
-  if (!env.QUOTE_EMAIL_RATE_LIMITER) {
-    console.error("[quote-email] Missing Worker binding QUOTE_EMAIL_RATE_LIMITER");
-    return jsonResponse(500, { error: "Email service is not configured." });
-  }
-  try {
-    const ip = request.headers.get("cf-connecting-ip") || "unknown";
-    const { success } = await env.QUOTE_EMAIL_RATE_LIMITER.limit({ key: ip });
-    if (!success)
-      return jsonResponse(429, { error: "Too many quote email requests. Please try again later." });
-  } catch (error) {
-    console.error(
-      "[quote-email] Rate limiter failed",
-      error instanceof Error ? error.name : "Unknown error",
+  if (env.QUOTE_EMAIL_RATE_LIMITER) {
+    try {
+      const ip = request.headers.get("cf-connecting-ip") || "unknown";
+      const { success } = await env.QUOTE_EMAIL_RATE_LIMITER.limit({ key: ip });
+      if (!success)
+        return jsonResponse(429, {
+          error: "Too many quote email requests. Please try again later.",
+        });
+    } catch (error) {
+      console.error(
+        "[quote-email] Rate limiter failed",
+        error instanceof Error ? error.name : "Unknown error",
+      );
+      return jsonResponse(500, { error: "Email service is temporarily unavailable." });
+    }
+  } else {
+    console.warn(
+      "[quote-email] Missing Worker binding QUOTE_EMAIL_RATE_LIMITER; continuing without rate limiting",
     );
-    return jsonResponse(500, { error: "Email service is temporarily unavailable." });
   }
 
   const contentLength = Number(request.headers.get("content-length") || 0);
