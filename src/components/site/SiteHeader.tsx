@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, Menu } from "lucide-react";
-import logo from "@/assets/lachitha-vanikam-logo.jpg.asset.json";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useAuth } from "@/hooks/use-auth";
 import { DIVISIONS } from "@/lib/catalog";
@@ -15,7 +14,7 @@ export function Brand({ light = true }: { light?: boolean }) {
   return (
     <Link to="/" className="flex items-center gap-3" aria-label="Lachitha Global home">
       <img
-        src={logo.url}
+        src="/lachitha-vanikam-logo.jpg"
         alt="Lachitha Vanikam logo"
         width={56}
         height={56}
