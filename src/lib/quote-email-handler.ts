@@ -58,7 +58,10 @@ const requestSchema = z.object({
 });
 const sender = "sales@lachithavanikam.com";
 
-function jsonResponse(status: number, body: { error?: string; sent?: boolean }): Response {
+function jsonResponse(
+  status: number,
+  body: { error?: string; details?: string; sent?: boolean },
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -66,6 +69,11 @@ function jsonResponse(status: number, body: { error?: string; sent?: boolean }):
       "Content-Type": "application/json; charset=utf-8",
     },
   });
+}
+
+function safeErrorMessage(error: unknown, secret?: string): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return secret ? message.split(secret).join("[redacted]") : message;
 }
 
 function safeHeaderValue(value: string): string {
@@ -293,11 +301,9 @@ export async function handleSendQuoteEmail(
       toQuotePayload(parsedRequest.data.reference, parsedRequest.data.enquiry),
     );
   } catch (error) {
-    console.error(
-      "[quote-email] Zoho SMTP delivery failed",
-      error instanceof Error ? error.name : "Unknown error",
-    );
-    return jsonResponse(502, { error: "Quote emails could not be sent." });
+    const details = safeErrorMessage(error, env.ZOHO_APP_PASSWORD);
+    console.error("[quote-email] Zoho SMTP delivery failed", details);
+    return jsonResponse(502, { error: "Quote emails could not be sent.", details });
   }
 
   return jsonResponse(200, { sent: true });

@@ -204,7 +204,24 @@ describe("POST /api/send-quote-email", () => {
     });
 
     expect(response.status).toBe(502);
-    expect(await response.json()).toEqual({ error: "Quote emails could not be sent." });
+    expect(await response.json()).toEqual({
+      error: "Quote emails could not be sent.",
+      details: "SMTP unavailable",
+    });
+  });
+
+  it("returns SMTP diagnostics without exposing the configured password", async () => {
+    const response = await handleSendQuoteEmail(request(), env, {
+      sendEmails: async () => {
+        throw new Error(`SMTP AUTH failed for password ${env.ZOHO_APP_PASSWORD}`);
+      },
+    });
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: "Quote emails could not be sent.",
+      details: "SMTP AUTH failed for password [redacted]",
+    });
   });
 
   it("reports missing Zoho credentials without returning 503", async () => {
