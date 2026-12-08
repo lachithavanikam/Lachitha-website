@@ -3,8 +3,9 @@ import type { Database } from "@/integrations/supabase/types";
 
 /** Read-only client for public data during server rendering; RLS limits it to public rows. */
 export function createPublicClient() {
-  const url = process.env["SUPABASE_URL"];
-  const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+  const url = process.env["SUPABASE_URL"] || import.meta.env["VITE_SUPABASE_URL"];
+  const key =
+    process.env["SUPABASE_PUBLISHABLE_KEY"] || import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
   const missing = [
     ...(!url ? ["SUPABASE_URL"] : []),
     ...(!key ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
