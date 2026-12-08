@@ -5,8 +5,8 @@
   "compatibility_date": "2026-12-08",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
-    "SUPABASE_URL": "https://c--8762be94-b0c0-46f6-a5e3-001d479ccced-prod.lovable.cloud",
-    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_twHQ2wWBeUp3hBFvP7WS6g_-CvW_XVG",
+    "SUPABASE_URL": "https://qidhqjejhkzpinhhbdqv.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_F7DXqr9ectVhbCkVNlCbfw_CzE5zpi-",
     "ZOHO_EMAIL": "sales@lachithavanikam.com",
     "ZOHO_SMTP_HOST": "smtp.zoho.in",
   },
