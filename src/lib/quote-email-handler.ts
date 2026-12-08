@@ -1,26 +1,37 @@
-import nodemailer from "nodemailer";
 import { z } from "zod";
-import { enquirySchema } from "./enquiry-schema";
-import {
-  createQuoteConfirmationHtml,
-  createQuoteEmailHtml,
-  createQuoteEmailText,
-  type QuoteEmailDetails,
-} from "./quote-email";
+import { enquirySchema, type EnquiryInput } from "./enquiry-schema";
+import { escapeHtml } from "./quote-email";
 
 interface RateLimitBinding {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
-export interface QuoteEmailEnvironment {
+export interface Env {
   ZOHO_SMTP_HOST?: string;
   ZOHO_EMAIL?: string;
   ZOHO_APP_PASSWORD?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
   QUOTE_EMAIL_RATE_LIMITER?: RateLimitBinding;
 }
 
+export type QuoteEmailEnvironment = Env;
+
+export interface QuotePayload {
+  referenceId: string;
+  name: string;
+  company?: string;
+  email: string;
+  phone?: string;
+  product?: string;
+  quantity?: string;
+  country?: string;
+  notes?: string;
+}
+
 export interface QuoteEmailDependencies {
-  sendEmails?: (quote: QuoteEmailDetails, env: QuoteEmailEnvironment) => Promise<void>;
+  sendEmails?: (env: Env, quote: QuotePayload) => Promise<unknown>;
 }
 
 export interface QuoteEmailMessage {
@@ -36,7 +47,9 @@ export interface ZohoTransportOptions {
   host: string;
   port: 465;
   secure: true;
-  auth: { user: string; pass: string };
+  startTls: false;
+  credentials: { username: string; password: string };
+  authType: "login";
 }
 
 const requestSchema = z.object({
@@ -55,51 +68,148 @@ function jsonResponse(status: number, body: { error?: string; sent?: boolean }):
   });
 }
 
-export function createZohoTransportOptions(env: QuoteEmailEnvironment): ZohoTransportOptions {
-  if (!env.ZOHO_EMAIL || !env.ZOHO_APP_PASSWORD) {
-    throw new Error("Missing Zoho SMTP credentials");
+function safeHeaderValue(value: string): string {
+  return Array.from(value, (character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127 ? " " : character;
+  })
+    .join("")
+    .trim()
+    .slice(0, 120);
+}
+
+function toQuotePayload(reference: string, enquiry: EnquiryInput): QuotePayload {
+  const product = [enquiry.product_category, enquiry.product_name].filter(Boolean).join(" / ");
+  const quantity = [enquiry.quantity, enquiry.unit].filter(Boolean).join(" ");
+  const notes = [
+    `Request type: ${enquiry.type}`,
+    enquiry.country && `Buyer country: ${enquiry.country}`,
+    enquiry.grade && `Product grade: ${enquiry.grade}`,
+    enquiry.packaging && `Packaging preference: ${enquiry.packaging}`,
+    enquiry.target_price && `Target price: ${enquiry.target_price}`,
+    enquiry.requirements && `Additional requirements: ${enquiry.requirements}`,
+  ]
+    .filter((line): line is string => Boolean(line))
+    .join("\n");
+
+  return {
+    referenceId: reference,
+    name: enquiry.full_name,
+    email: enquiry.email,
+    country: enquiry.destination_country || enquiry.country,
+    ...(enquiry.company_name ? { company: enquiry.company_name } : {}),
+    ...(enquiry.whatsapp ? { phone: enquiry.whatsapp } : {}),
+    ...(product ? { product } : {}),
+    ...(quantity ? { quantity } : {}),
+    ...(notes ? { notes } : {}),
+  };
+}
+
+export function createZohoTransportOptions(env: Env): ZohoTransportOptions {
+  if (!env.ZOHO_APP_PASSWORD) {
+    throw new Error("ZOHO_APP_PASSWORD is missing in Cloudflare environment secrets.");
   }
 
   return {
     host: env.ZOHO_SMTP_HOST || "smtp.zoho.in",
     port: 465,
     secure: true,
-    auth: { user: env.ZOHO_EMAIL, pass: env.ZOHO_APP_PASSWORD },
+    startTls: false,
+    credentials: {
+      username: env.ZOHO_EMAIL || sender,
+      password: env.ZOHO_APP_PASSWORD,
+    },
+    authType: "login",
   };
 }
 
 export function createQuoteEmailMessages(
-  quote: QuoteEmailDetails,
+  quote: QuotePayload,
+  zohoUser = sender,
 ): [QuoteEmailMessage, QuoteEmailMessage] {
-  const requestLabel = quote.type === "sample" ? "sample request" : "quote request";
-  const requestType = quote.type === "sample" ? "sample" : "rfq";
+  const displayName = safeHeaderValue(quote.name) || "Buyer";
+  const product = quote.product || "General";
+  const salesDetails = [
+    ["Reference ID", quote.referenceId],
+    ["Name", quote.name],
+    ["Company", quote.company],
+    ["Email", quote.email],
+    ["Phone", quote.phone],
+    ["Product", quote.product],
+    ["Quantity", quote.quantity],
+    ["Country", quote.country],
+    ["Notes", quote.notes],
+  ] as const;
+  const textValue = (value: string | undefined) => value || "-";
+  const salesText = [
+    "New Quote Enquiry Received:",
+    "",
+    ...salesDetails.map(([label, value]) => `${label}: ${textValue(value)}`),
+  ].join("\n");
+  const salesHtml = [
+    "<h2>New Bulk Quote Enquiry</h2>",
+    ...salesDetails.map(
+      ([label, value]) =>
+        `<p><strong>${escapeHtml(label)}:</strong> ${escapeHtml(textValue(value))}</p>`,
+    ),
+  ].join("\n");
+  const confirmationText = `Dear ${displayName},\n\nThank you for your bulk enquiry with Lachitha Vanikam. Your enquiry reference ID is ${quote.referenceId}.\n\nOur sales team will review your requirements and get back to you shortly.\n\nWarm regards,\nLachitha Vanikam Sales Team\nsales@lachithavanikam.com`;
+  const confirmationHtml = `<p>Dear ${escapeHtml(displayName)},</p><p>Thank you for your bulk enquiry with <strong>Lachitha Vanikam</strong>.</p><p>Your enquiry reference ID is: <strong>${escapeHtml(quote.referenceId)}</strong></p><p>Our sales team will review your requirements and get back to you shortly.</p><br/><p>Warm regards,<br/><strong>Lachitha Vanikam Sales Team</strong><br/>sales@lachithavanikam.com</p>`;
+
   return [
     {
-      from: sender,
-      to: sender,
+      from: zohoUser,
+      to: zohoUser,
       replyTo: quote.email,
-      subject: `New ${requestLabel}: ${quote.reference}`,
-      text: createQuoteEmailText(quote),
-      html: createQuoteEmailHtml(quote),
+      subject: `New Bulk Quote Enquiry [${quote.referenceId}] - ${safeHeaderValue(product) || "General"}`,
+      text: salesText,
+      html: salesHtml,
     },
     {
-      from: sender,
+      from: zohoUser,
       to: quote.email,
-      subject: `We received your ${requestLabel}: ${quote.reference}`,
-      text: `Hello ${quote.full_name},\n\nThank you for contacting Lachitha Global. Our sales team has received your request and will review it.\n\nYour reference ID is ${quote.reference}.\nPlease include this reference in any follow-up.`,
-      html: createQuoteConfirmationHtml(quote.reference, quote.full_name, requestType),
+      subject: `Enquiry Received [${quote.referenceId}] - Lachitha Vanikam`,
+      text: confirmationText,
+      html: confirmationHtml,
     },
   ];
 }
 
-async function sendQuoteEmails(
-  quote: QuoteEmailDetails,
-  env: QuoteEmailEnvironment,
-): Promise<void> {
-  const transport = nodemailer.createTransport(createZohoTransportOptions(env));
-  const [salesAlert, buyerConfirmation] = createQuoteEmailMessages(quote);
-  await transport.sendMail(salesAlert);
-  await transport.sendMail(buyerConfirmation);
+export async function sendQuoteEmails(env: Env, quote: QuotePayload) {
+  const options = createZohoTransportOptions(env);
+  const { WorkerMailer } = await import("worker-mailer");
+  const mailer = await WorkerMailer.connect(options);
+  const [salesAlert, buyerConfirmation] = createQuoteEmailMessages(
+    quote,
+    options.credentials.username,
+  );
+
+  try {
+    await mailer.send({
+      from: { name: "Lachitha Vanikam Website", email: options.credentials.username },
+      to: [{ name: "Lachitha Sales", email: options.credentials.username }],
+      ...(salesAlert.replyTo
+        ? { reply: { name: safeHeaderValue(quote.name) || "Buyer", email: salesAlert.replyTo } }
+        : {}),
+      subject: salesAlert.subject,
+      text: salesAlert.text,
+      html: salesAlert.html,
+    });
+
+    if (quote.email) {
+      await mailer.send({
+        from: { name: "Lachitha Vanikam", email: options.credentials.username },
+        to: [{ name: safeHeaderValue(quote.name) || "Buyer", email: quote.email }],
+        subject: buyerConfirmation.subject,
+        text: buyerConfirmation.text,
+        html: buyerConfirmation.html,
+      });
+    }
+
+    return { success: true };
+  } finally {
+    await mailer.close();
+  }
 }
 
 export async function handleSendQuoteEmail(
@@ -172,18 +282,16 @@ export async function handleSendQuoteEmail(
     return jsonResponse(400, { error: "Only quote and sample requests can be emailed." });
   }
 
-  if (!env.ZOHO_EMAIL || !env.ZOHO_APP_PASSWORD) {
-    console.error("[quote-email] Missing Worker variable ZOHO_EMAIL or secret ZOHO_APP_PASSWORD");
+  if (!env.ZOHO_APP_PASSWORD) {
+    console.error("[quote-email] Missing Worker secret ZOHO_APP_PASSWORD");
     return jsonResponse(500, { error: "Email service is not configured." });
   }
 
-  const quote: QuoteEmailDetails = {
-    ...parsedRequest.data.enquiry,
-    reference: parsedRequest.data.reference,
-  };
-
   try {
-    await (dependencies.sendEmails ?? sendQuoteEmails)(quote, env);
+    await (dependencies.sendEmails ?? sendQuoteEmails)(
+      env,
+      toQuotePayload(parsedRequest.data.reference, parsedRequest.data.enquiry),
+    );
   } catch (error) {
     console.error(
       "[quote-email] Zoho SMTP delivery failed",

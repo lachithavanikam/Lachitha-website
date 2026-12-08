@@ -10,6 +10,7 @@ import {
   createQuoteEmailMessages,
   createZohoTransportOptions,
   handleSendQuoteEmail,
+  type QuotePayload,
 } from "@/lib/quote-email-handler";
 
 describe("quote notification email HTML", () => {
@@ -27,6 +28,17 @@ describe("quote notification email HTML", () => {
     destination_country: "Singapore",
     requirements: "Please include certifications.",
     reference: "LG-12345",
+  };
+  const quotePayload: QuotePayload = {
+    referenceId: "LG-12345",
+    name: "Buyer Name",
+    company: "Lachitha Imports",
+    email: "buyer@example.com",
+    phone: "+91 9876543210",
+    product: "Nuts / Almonds",
+    quantity: "10 MT",
+    country: "Singapore",
+    notes: "Additional requirements: Please include certifications.",
   };
 
   it("includes the enquiry details and escapes user-provided HTML", () => {
@@ -56,13 +68,15 @@ describe("quote notification email HTML", () => {
       ZOHO_EMAIL: "zoho-user@example.com",
       ZOHO_APP_PASSWORD: "app-password",
     });
-    const [salesAlert, buyerConfirmation] = createQuoteEmailMessages(enquiry);
+    const [salesAlert, buyerConfirmation] = createQuoteEmailMessages(quotePayload);
 
     expect(options).toEqual({
       host: "smtp.zoho.in",
       port: 465,
       secure: true,
-      auth: { user: "zoho-user@example.com", pass: "app-password" },
+      startTls: false,
+      credentials: { username: "zoho-user@example.com", password: "app-password" },
+      authType: "login",
     });
     expect(
       createZohoTransportOptions({
@@ -71,19 +85,36 @@ describe("quote notification email HTML", () => {
         ZOHO_APP_PASSWORD: "app-password",
       }).host,
     ).toBe("smtp.zoho.eu");
+    expect(
+      createZohoTransportOptions({ ZOHO_APP_PASSWORD: "app-password" }).credentials.username,
+    ).toBe("sales@lachithavanikam.com");
     expect(salesAlert).toMatchObject({
       from: "sales@lachithavanikam.com",
       to: "sales@lachithavanikam.com",
       replyTo: "buyer@example.com",
-      subject: "New quote request: LG-12345",
+      subject: "New Bulk Quote Enquiry [LG-12345] - Nuts / Almonds",
     });
-    expect(salesAlert.text).toContain("Required quantity: 10");
+    expect(salesAlert.text).toContain("Quantity: 10 MT");
     expect(buyerConfirmation).toMatchObject({
       from: "sales@lachithavanikam.com",
       to: "buyer@example.com",
-      subject: "We received your quote request: LG-12345",
+      subject: "Enquiry Received [LG-12345] - Lachitha Vanikam",
     });
     expect(buyerConfirmation.text).toContain("LG-12345");
+  });
+
+  it("escapes buyer-controlled fields in WorkerMailer HTML", () => {
+    const [salesAlert, buyerConfirmation] = createQuoteEmailMessages({
+      ...quotePayload,
+      name: "<Buyer>",
+      product: "<script>alert(1)</script>",
+      notes: "<img src=x>",
+    });
+
+    expect(salesAlert.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(salesAlert.html).toContain("&lt;img src=x&gt;");
+    expect(salesAlert.html).not.toContain("<img");
+    expect(buyerConfirmation.html).toContain("&lt;Buyer&gt;");
   });
 });
 
@@ -115,10 +146,10 @@ describe("POST /api/send-quote-email", () => {
     });
 
   it("emails validated request details without requiring a database record", async () => {
-    let sentQuote: QuoteEmailDetails | undefined;
+    let sentQuote: QuotePayload | undefined;
 
     const response = await handleSendQuoteEmail(request(), env, {
-      sendEmails: async (details) => {
+      sendEmails: async (_env, details) => {
         sentQuote = details;
       },
     });
@@ -126,11 +157,12 @@ describe("POST /api/send-quote-email", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ sent: true });
     expect(sentQuote).toMatchObject({
-      reference: "LG-12345",
-      full_name: "Buyer Name",
-      product_name: "Almonds",
-      quantity: "10",
-      destination_country: "Singapore",
+      referenceId: "LG-12345",
+      name: "Buyer Name",
+      product: "Nuts / Almonds",
+      quantity: "10 MT",
+      country: "Singapore",
+      notes: expect.stringContaining("Please include certifications."),
     });
   });
 

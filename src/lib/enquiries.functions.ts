@@ -3,15 +3,12 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { createEnquiryReference, enquirySchema } from "./enquiry-schema";
+import type { Env } from "./quote-email-handler";
 
 type CloudflareRequest = Request & {
   runtime?: {
     cloudflare?: {
-      env?: {
-        SUPABASE_URL?: string;
-        SUPABASE_PUBLISHABLE_KEY?: string;
-        SUPABASE_SERVICE_ROLE_KEY?: string;
-      };
+      env?: Pick<Env, "SUPABASE_URL" | "SUPABASE_PUBLISHABLE_KEY" | "SUPABASE_SERVICE_ROLE_KEY">;
     };
   };
 };

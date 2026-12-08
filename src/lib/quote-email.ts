@@ -24,7 +24,7 @@ const fields: Array<[string, keyof QuoteEmailDetails]> = [
   ["Additional requirements", "requirements"],
 ];
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
     const entities: Record<string, string> = {
       "&": "&amp;",
