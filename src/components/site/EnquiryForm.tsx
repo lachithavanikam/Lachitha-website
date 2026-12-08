@@ -70,6 +70,7 @@ export function EnquiryForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [honeypot, setHoneypot] = useState("");
   const [reference, setReference] = useState<string | null>(null);
+  const [emailSent, setEmailSent] = useState<boolean | null>(null);
   const userId = user?.id;
 
   const profile = useQuery({
@@ -96,6 +97,7 @@ export function EnquiryForm({
 
   const mutation = useMutation({
     mutationFn: async (input: EnquiryInput) => {
+      let savedReference: string;
       if (userId) {
         const { data, error } = await supabase
           .from("enquiries")
@@ -103,13 +105,35 @@ export function EnquiryForm({
           .select("reference")
           .single();
         if (error) throw new Error("Your enquiry could not be saved. Please try again.");
-        return data.reference;
+        savedReference = data.reference;
+      } else {
+        const result = await submit({ data: { enquiry: input, website: honeypot } });
+        savedReference = result.reference;
       }
-      const result = await submit({ data: { enquiry: input, website: honeypot } });
-      return result.reference;
+
+      if ((input.type !== "rfq" && input.type !== "sample") || !savedReference) {
+        return { reference: savedReference, emailSent: null };
+      }
+
+      try {
+        const response = await fetch("/api/send-quote-email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reference: savedReference }),
+        });
+        if (!response.ok) {
+          console.error("[quote-email] Delivery request failed", { status: response.status });
+          return { reference: savedReference, emailSent: false };
+        }
+        return { reference: savedReference, emailSent: true };
+      } catch (error) {
+        console.error("[quote-email] Delivery request failed", error);
+        return { reference: savedReference, emailSent: false };
+      }
     },
-    onSuccess: (ref) => {
-      setReference(ref);
+    onSuccess: (result) => {
+      setReference(result.reference);
+      setEmailSent(result.emailSent);
       void queryClient.invalidateQueries({ queryKey: ["enquiries"] });
     },
   });
@@ -148,8 +172,13 @@ export function EnquiryForm({
             </p>
           </>
         ) : null}
-        <p className="mx-auto mt-5 max-w-md text-sm leading-relaxed text-muted-foreground">
-          Your enquiry has been saved and passed to our sales team. Please keep this reference for any follow-up.
+        <p
+          className="mx-auto mt-5 max-w-md text-sm leading-relaxed text-muted-foreground"
+          role={emailSent === false ? "alert" : undefined}
+        >
+          {emailSent === false
+            ? "Your request is saved, but the sales notification and email confirmation could not be sent. Please contact sales and include your reference."
+            : "Your enquiry has been saved and passed to our sales team. Please keep this reference for any follow-up."}
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-3">
           {user ? (
@@ -166,6 +195,7 @@ export function EnquiryForm({
             className={btnOutline}
             onClick={() => {
               setReference(null);
+              setEmailSent(null);
               setForm((f) => ({ ...f, product_name: "", quantity: "", grade: "", packaging: "", target_price: "", requirements: "" }));
             }}
           >

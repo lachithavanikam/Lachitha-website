@@ -376,13 +376,8 @@ Additional requirements
 
 On submission:
 
-Generate an enquiry reference.
-
-Save the enquiry in the database.
-
-Notify the administrator.
-
-Send an acknowledgement email.
+Save the validated enquiry in the database and return its generated reference.
+For RFQ and sample submissions, send the request details to sales and email the buyer their reference through the Zoho SMTP Worker endpoint.
 
 Allow the sales
 
@@ -406,3 +401,19 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## Cloudflare Worker deployment
+
+The Worker entry is the Nitro output at `.output/server/index.mjs`; public assets are served from `.output/public`. Build and deploy with:
+
+```sh
+npm run deploy
+```
+
+Configure these values in the Cloudflare Worker environment without committing credentials:
+
+- `SUPABASE_URL` as a Worker variable.
+- `SUPABASE_SERVICE_ROLE_KEY`, `ZOHO_EMAIL`, and `ZOHO_APP_PASSWORD` as Worker secrets.
+- `ZOHO_SMTP_HOST` is optional and defaults to `smtp.zoho.in`.
+
+The quote email endpoint accepts same-origin POSTs for saved RFQs and is rate-limited per client IP. The sender address is `sales@lachithavanikam.com`; Zoho must authorize that address for the configured SMTP account.
