@@ -1,0 +1,11 @@
+# Roadmap
+- [x] Design system, header, footer
+- [x] Public pages: home, about, products (4 divisions + product detail), international trading, quality standards, global markets map, partnerships, contact, request a quote
+- [x] Database: products, markets, enquiries, quotations, messages, documents, profiles, roles
+- [x] Buyer portal: register/sign in, profile, enquiries, samples, quotations, documents, messages
+- [x] Admin dashboard: enquiries, quotations, products, markets, documents
+- [x] Update company contact email across the website and existing administrator email record (no site_settings table exists)
+- [x] Logo placed in header, footer and browser tab
+- [ ] Emails to admin and buyer: waiting on an email domain
+- [ ] WhatsApp number and office address for the Contact page: waiting on the user
+- [ ] Confirm which products and markets are real (all 33 products shown; all map countries marked potential)

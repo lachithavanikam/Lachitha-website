@@ -1,0 +1,154 @@
+/*
+ * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
+ * Keep every @import in this top block. Never @import a remote URL: fonts load with a
+ * <link> in src/routes/__root.tsx and are named in a --font-* token below.
+ */
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Lachitha Global design system. All colors are oklch; brand hex values in comments. */
+@theme inline {
+  --font-display: "Cormorant Garamond", "Times New Roman", serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: calc(var(--radius) + 6px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-deep: var(--deep);
+  --color-gold: var(--gold);
+  --color-ivory: var(--ivory);
+  --color-beige: var(--beige);
+  --color-saffron: var(--saffron);
+  --color-sidebar: var(--card);
+  --color-sidebar-foreground: var(--foreground);
+  --color-sidebar-primary: var(--primary);
+  --color-sidebar-primary-foreground: var(--primary-foreground);
+  --color-sidebar-accent: var(--secondary);
+  --color-sidebar-accent-foreground: var(--secondary-foreground);
+  --color-sidebar-border: var(--border);
+  --color-sidebar-ring: var(--ring);
+}
+
+:root {
+  --radius: 0.25rem;
+  --ivory: oklch(0.973 0.008 91.5); /* #F8F6F0 */
+  --beige: oklch(0.901 0.031 83.6); /* #E8DDC8 */
+  --gold: oklch(0.728 0.099 82.1); /* #C6A15B */
+  --deep: oklch(0.318 0.055 162.9); /* #123B2A */
+  --saffron: oklch(0.5 0.17 27);
+  --background: var(--ivory);
+  --foreground: oklch(0.266 0.012 145.2); /* #222722 */
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.266 0.012 145.2);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.266 0.012 145.2);
+  --primary: oklch(0.434 0.083 154.9); /* #245E3C */
+  --primary-foreground: oklch(0.973 0.008 91.5);
+  --secondary: var(--beige);
+  --secondary-foreground: var(--deep);
+  --muted: oklch(0.945 0.016 88);
+  --muted-foreground: oklch(0.45 0.02 150);
+  --accent: var(--gold);
+  --accent-foreground: var(--deep);
+  --destructive: oklch(0.52 0.19 27);
+  --destructive-foreground: oklch(0.984 0.003 90);
+  --border: oklch(0.875 0.026 85);
+  --input: oklch(0.82 0.03 85);
+  --ring: var(--gold);
+  --shadow-soft: 0 18px 40px -24px color-mix(in oklab, var(--deep) 45%, transparent);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+}
+
+@utility eyebrow {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+@utility shadow-soft {
+  box-shadow: var(--shadow-soft);
+}
+
+@utility gold-rule {
+  height: 1px;
+  width: 4rem;
+  background: var(--gold);
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@utility animate-fade-up {
+  animation: fade-up 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Sections ease in as they scroll into view, only where the browser supports it. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: fade-up linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 40%;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up {
+    animation: none;
+  }
+}
