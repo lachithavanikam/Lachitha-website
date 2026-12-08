@@ -130,7 +130,7 @@ export async function handleSendQuoteEmail(
 
   if (!env.QUOTE_EMAIL_RATE_LIMITER) {
     console.error("[quote-email] Missing Worker binding QUOTE_EMAIL_RATE_LIMITER");
-    return jsonResponse(503, { error: "Email service is not configured." });
+    return jsonResponse(500, { error: "Email service is not configured." });
   }
   try {
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -142,7 +142,7 @@ export async function handleSendQuoteEmail(
       "[quote-email] Rate limiter failed",
       error instanceof Error ? error.name : "Unknown error",
     );
-    return jsonResponse(503, { error: "Email service is temporarily unavailable." });
+    return jsonResponse(500, { error: "Email service is temporarily unavailable." });
   }
 
   const contentLength = Number(request.headers.get("content-length") || 0);
@@ -173,8 +173,8 @@ export async function handleSendQuoteEmail(
   }
 
   if (!env.ZOHO_EMAIL || !env.ZOHO_APP_PASSWORD) {
-    console.error("[quote-email] Missing Worker secrets ZOHO_EMAIL or ZOHO_APP_PASSWORD");
-    return jsonResponse(503, { error: "Email service is not configured." });
+    console.error("[quote-email] Missing Worker variable ZOHO_EMAIL or secret ZOHO_APP_PASSWORD");
+    return jsonResponse(500, { error: "Email service is not configured." });
   }
 
   const quote: QuoteEmailDetails = {

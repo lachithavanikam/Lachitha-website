@@ -174,4 +174,35 @@ describe("POST /api/send-quote-email", () => {
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: "Quote emails could not be sent." });
   });
+
+  it("reports missing Zoho credentials without returning 503", async () => {
+    const response = await handleSendQuoteEmail(request(), { ...env, ZOHO_APP_PASSWORD: "" });
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Email service is not configured." });
+  });
+
+  it("reports a missing rate-limit binding without returning 503", async () => {
+    const response = await handleSendQuoteEmail(request(), {
+      ZOHO_EMAIL: env.ZOHO_EMAIL,
+      ZOHO_APP_PASSWORD: env.ZOHO_APP_PASSWORD,
+    });
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Email service is not configured." });
+  });
+
+  it("reports a rate-limiter failure without returning 503", async () => {
+    const response = await handleSendQuoteEmail(request(), {
+      ...env,
+      QUOTE_EMAIL_RATE_LIMITER: {
+        limit: async () => {
+          throw new Error("Binding unavailable");
+        },
+      },
+    });
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Email service is temporarily unavailable." });
+  });
 });

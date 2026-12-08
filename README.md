@@ -415,4 +415,6 @@ npm run deploy
 - `SUPABASE_SERVICE_ROLE_KEY` as an optional Worker secret for server-side enquiry inserts that bypass RLS.
 - `ZOHO_APP_PASSWORD` as a Worker secret.
 
+Nodemailer uses the Worker's `node:net` and `node:tls` compatibility APIs for implicit TLS on port 465. Cloudflare blocks outbound SMTP on port 25, so keep the Zoho transport on port 465.
+
 The quote email endpoint accepts same-origin POSTs with validated RFQ/sample details and is rate-limited per client IP. Enquiry storage is best-effort; a reference is still returned and emails are attempted if Supabase is unavailable. The sender address is `sales@lachithavanikam.com`; Zoho must authorize that address for the configured SMTP account.
